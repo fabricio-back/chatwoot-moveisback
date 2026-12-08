@@ -37,7 +37,7 @@ Todos os arquivos customizados estão na pasta `custom/`. O `Dockerfile.full` co
 | `custom/Sidebar.vue` | `app/javascript/dashboard/components-next/sidebar/Sidebar.vue` | Remove itens do menu para agentes (Conexões, Projetos, etc.) |
 | `custom/InternalChat.vue` | `app/javascript/dashboard/components-next/sidebar/InternalChat.vue` | Widget de chat interno entre agentes no sidebar |
 | `custom/LoginIndex.vue` | `app/javascript/v3/views/login/Index.vue` | "Powered by verticegrowth.com" na tela de login |
-| `custom/theme-colors.js` | `theme/colors.js` | Paleta verde (`#23c93e`) no lugar do azul padrão do Chatwoot |
+| `custom/theme-colors.js` | `theme/colors.js` | Paleta vermelha (`#aa0101`) no lugar do azul padrão do Chatwoot |
 | `custom/conversations_getters.js` | `app/javascript/dashboard/store/modules/conversations/getters.js` | Adiciona getter `getChatGroupTypeFilter`; `getMineChats` inclui participantes |
 | `custom/conversations_helpers.js` | `app/javascript/dashboard/store/modules/conversations/helpers.js` | `applyRoleFilter` restringe agentes a assignee+participante; adiciona sort `priority_desc_created_at_asc` |
 | `custom/KanbanIndex.vue` | `app/javascript/dashboard/routes/dashboard/kanban/Index.vue` | Kanban de etiquetas completo (drag-and-drop, filtros, histórico, notas) |
@@ -59,7 +59,7 @@ Todos os arquivos customizados estão na pasta `custom/`. O `Dockerfile.full` co
 | `custom/conversation_finder.rb` | `app/finders/conversation_finder.rb` | Backend do filtro "Minhas" inclui participantes; adiciona `filter_by_group_type`, `perform_meta_only`, sort `priority_desc_created_at_asc` |
 | `custom/_conversation.json.jbuilder` | `app/views/api/v1/conversations/partials/_conversation.json.jbuilder` | Adiciona campo `is_participant` na resposta da API |
 | `custom/saleshub_brand.rb` | `config/initializers/saleshub_brand.rb` | Aplica logos no banco ao iniciar |
-| `custom/notification_listener.rb` | `app/listeners/notification_listener.rb` | Apenas admins recebem notificação de conversa criada |
+| `custom/notification_listener_patch.rb` | `config/initializers/notification_listener_patch.rb` | Apenas admins recebem notificação de conversa criada (prepend: não substitui os demais métodos do listener) |
 | `custom/search_service.rb` | `app/services/search_service.rb` | Aplica `PermissionFilterService` na busca (agentes não veem conversas de outros) |
 | `custom/internal_chat_inbox.rb` | `config/initializers/internal_chat_inbox.rb` | Cria automaticamente o inbox "Chat Interno" (Channel::Api) ao bootar |
 | `custom/remove_kanban_script.rb` | `config/initializers/remove_kanban_script.rb` | Remove dashboard script do kanban externo antigo do banco |
