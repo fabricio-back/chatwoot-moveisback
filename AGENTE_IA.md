@@ -58,6 +58,7 @@ Todos os arquivos customizados estão na pasta `custom/`. O `Dockerfile.full` co
 | `custom/permission_filter_service.rb` | `app/services/conversations/permission_filter_service.rb` | Agentes veem conversas onde são assignee OU participante |
 | `custom/conversation_finder.rb` | `app/finders/conversation_finder.rb` | Backend do filtro "Minhas" inclui participantes; adiciona `filter_by_group_type`, `perform_meta_only`, sort `priority_desc_created_at_asc` |
 | `custom/_conversation.json.jbuilder` | `app/views/api/v1/conversations/partials/_conversation.json.jbuilder` | Adiciona campo `is_participant` na resposta da API |
+| `custom/_account.json.jbuilder` | `app/views/api/v1/models/_account.json.jbuilder` | Expõe `agent_see_all_conversations` e `custom_attributes.theme_primary_color` para o frontend |
 | `custom/saleshub_brand.rb` | `config/initializers/saleshub_brand.rb` | Aplica logos no banco ao iniciar |
 | `custom/notification_listener.rb` | `app/listeners/notification_listener.rb` | Apenas admins recebem notificação de conversa criada |
 | `custom/search_service.rb` | `app/services/search_service.rb` | Aplica `PermissionFilterService` na busca (agentes não veem conversas de outros) |
