@@ -43,6 +43,10 @@ const cardHistory = ref({ loading: false, timeline: [] });
 // Atualizado com precisão no drag-and-drop; no primeiro encontro do card via fetch,
 // usa a data de primeiro avistamento como aproximação (não há essa data na API de listagem).
 const labelEnteredAt = ref({});
+// Última vez que o card foi visto carregado no quadro — id -> epoch segundos. Só ela decide a
+// expiração das datas acima: com a paginação por coluna, "não carregado agora" não significa
+// mais "saiu do quadro".
+const labelSeenAt = ref({});
 
 // --- Persistence ---
 const storageKey = suffix => `kanban-${suffix}-${accountId.value}`;
@@ -57,6 +61,8 @@ const loadPersisted = () => {
     if (savedNotes) notes.value = JSON.parse(savedNotes);
     const savedEnteredAt = localStorage.getItem(storageKey('labelEnteredAt'));
     if (savedEnteredAt) labelEnteredAt.value = JSON.parse(savedEnteredAt);
+    const savedSeenAt = localStorage.getItem(storageKey('labelSeenAt'));
+    if (savedSeenAt) labelSeenAt.value = JSON.parse(savedSeenAt);
   } catch { /* ignore */ }
 };
 
@@ -70,7 +76,10 @@ const saveNotes = () => {
   try { localStorage.setItem(storageKey('notes'), JSON.stringify(notes.value)); } catch { /**/ }
 };
 const saveLabelEnteredAt = () => {
-  try { localStorage.setItem(storageKey('labelEnteredAt'), JSON.stringify(labelEnteredAt.value)); } catch { /**/ }
+  try {
+    localStorage.setItem(storageKey('labelEnteredAt'), JSON.stringify(labelEnteredAt.value));
+    localStorage.setItem(storageKey('labelSeenAt'), JSON.stringify(labelSeenAt.value));
+  } catch { /**/ }
 };
 
 // --- Contact Notes API ---
@@ -173,25 +182,28 @@ const loadedConvIds = () => {
   return ids;
 };
 
-// Data de entrada na etiqueta: primeiro avistamento como aproximação; expira entradas antigas
-// de cards que não estão em nenhuma coluna carregada, para o localStorage não crescer para sempre.
+// Data de entrada na etiqueta: primeiro avistamento como aproximação. Expira só as datas de
+// cards que ninguém viu carregados no quadro há 90 dias, para o localStorage não crescer para
+// sempre (datas antigas sem registro de "visto" ganham o agora como ponto de partida).
 const trackLabelEnteredAt = items => {
   const nowSec = Math.floor(Date.now() / 1000);
-  let touched = false;
   items.forEach(c => {
     if (labelEnteredAt.value[c.id] === undefined) {
       labelEnteredAt.value[c.id] = c.timestamp || c.created_at || nowSec;
-      touched = true;
     }
+    labelSeenAt.value[c.id] = nowSec;
   });
-  const loaded = loadedConvIds();
   Object.keys(labelEnteredAt.value).forEach(id => {
-    if (!loaded.has(Number(id)) && labelEnteredAt.value[id] < nowSec - LABEL_ENTERED_TTL) {
+    if (labelSeenAt.value[id] === undefined) labelSeenAt.value[id] = nowSec;
+    if (labelSeenAt.value[id] < nowSec - LABEL_ENTERED_TTL) {
       delete labelEnteredAt.value[id];
-      touched = true;
+      delete labelSeenAt.value[id];
     }
   });
-  if (touched) saveLabelEnteredAt();
+  Object.keys(labelSeenAt.value).forEach(id => {
+    if (labelEnteredAt.value[id] === undefined) delete labelSeenAt.value[id];
+  });
+  saveLabelEnteredAt();
 };
 
 const newPager = title => createColumnPager({
@@ -227,7 +239,8 @@ const loadColumn = async title => {
     // Marca como buscada mesmo com erro: evita refazer a busca a cada atualização das
     // etiquetas (loop de requisições). O botão permite tentar de novo.
     current.conversations = [];
-    current.hasMore = false;
+    // O pager não avançou de página: "Tentar de novo" segue por loadMoreColumn → pager.loadMore()
+    current.hasMore = true;
     current.loadError = true;
   } finally {
     const current = columns.value[title];
@@ -242,10 +255,6 @@ const loadColumn = async title => {
 const loadMoreColumn = async title => {
   const col = columns.value[title];
   if (!col || col.loading || col.loadingMore) return;
-  if (col.loadError && !col.pager?.hasMore) {
-    await loadColumn(title); // a carga inicial falhou: recomeça do zero
-    return;
-  }
   if (!col.hasMore || !col.pager) return;
   const { generation, pager } = col;
   col.loadingMore = true;

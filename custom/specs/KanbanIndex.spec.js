@@ -104,4 +104,35 @@ describe('Kanban — 30 por coluna e Carregar mais', () => {
     getMock.mockImplementation(serverGet);
     wrapper.unmount();
   });
+
+  it('Tentar de novo refaz a carga quando a primeira busca da coluna falhou', async () => {
+    let failOnce = true;
+    getMock.mockImplementation((url, opts) => {
+      if (failOnce && opts?.params?.labels?.[0] === 'A') {
+        failOnce = false;
+        return Promise.reject(new Error('rede'));
+      }
+      return serverGet(url, opts);
+    });
+    const wrapper = await mountBoard();
+    const failed = cardsIn(wrapper, 'A');
+    expect(failed.count).toBe(0);
+    expect(failed.button.textContent).toContain('Tentar de novo');
+    failed.button.click();
+    await flushPromises();
+    await flushPromises();
+    expect(cardsIn(wrapper, 'A').count).toBe(30);
+    getMock.mockImplementation(serverGet);
+    wrapper.unmount();
+  });
+
+  it('não apaga a data de etiqueta de card antigo ainda não carregado', async () => {
+    const old = Math.floor(Date.now() / 1000) - 100 * 24 * 3600;
+    // conversa 45 está na coluna A, depois dos 30 primeiros
+    localStorage.setItem('kanban-labelEnteredAt-1', JSON.stringify({ 45: old }));
+    const wrapper = await mountBoard();
+    expect(cardsIn(wrapper, 'A').count).toBe(30);
+    expect(JSON.parse(localStorage.getItem('kanban-labelEnteredAt-1'))['45']).toBe(old);
+    wrapper.unmount();
+  });
 });
