@@ -1,10 +1,11 @@
 <script setup>
 /* global axios */
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, watch, markRaw } from 'vue';
 import { useRouter } from 'vue-router';
 import { useStore } from 'vuex';
 import { useMapGetter } from 'dashboard/composables/store.js';
 import { useAccount } from 'dashboard/composables/useAccount';
+import { createColumnPager } from './kanbanColumnPager';
 
 const { accountId } = useAccount();
 const router = useRouter();
@@ -111,6 +112,11 @@ const syncColumns = labelList => {
       conversations: columns.value[label.title]?.conversations || [],
       loading: columns.value[label.title]?.loading || false,
       fetched: columns.value[label.title]?.fetched || false,
+      pager: columns.value[label.title]?.pager || null,
+      hasMore: columns.value[label.title]?.hasMore || false,
+      loadingMore: columns.value[label.title]?.loadingMore || false,
+      loadError: columns.value[label.title]?.loadError || false,
+      generation: columns.value[label.title]?.generation || 0,
     };
   });
   columns.value = updated;
@@ -155,87 +161,124 @@ watch(labels, newLabels => {
 });
 
 // --- Fetch ---
-// Uma única busca com todas as etiquetas das colunas (a API faz OR entre elas): cada conversa
-// vem uma vez só, mesmo tendo várias etiquetas, e vai para a coluna da sua ÚLTIMA etiqueta —
-// a única onde o card é exibido. Antes era uma busca por coluna, e uma conversa com 3
-// etiquetas era baixada 3 vezes.
-const PAGE_SIZE = 25;
-const MAX_PAGES = 40; // ~1000 conversas abertas no quadro; aumentar se precisar de mais
-const PAGE_CONCURRENCY = 6; // páginas em paralelo, para não disparar dezenas de queries de uma vez
+// Cada coluna busca só as suas conversas, 30 por vez (ver kanbanColumnPager.js): o quadro abre
+// rápido e o botão "Carregar mais" busca as próximas. O card continua só na coluna da sua
+// ÚLTIMA etiqueta — o pager descarta as conversas cuja última etiqueta é de outra coluna.
+const COLUMN_CONCURRENCY = 6; // colunas buscando ao mesmo tempo na carga inicial/atualizar
 const LABEL_ENTERED_TTL = 90 * 24 * 3600; // datas de etiqueta de cards que sumiram expiram em 90 dias
 
-const fetchLabels = async titles => {
-  const targets = titles.filter(t => columns.value[t]);
-  if (!targets.length) return;
-  targets.forEach(t => { columns.value[t].loading = true; });
-  const assigneeType = 'all';
-  const getPage = page => axios.get(
-    `/api/v1/accounts/${accountId.value}/conversations`,
-    { params: { labels: targets, status: 'open', assignee_type: assigneeType, page } }
-  );
-  try {
-    const first = await getPage(1);
-    let all = first.data?.data?.payload || [];
+const loadedConvIds = () => {
+  const ids = new Set();
+  Object.values(columns.value).forEach(col => col.conversations.forEach(c => ids.add(c.id)));
+  return ids;
+};
 
-    // A contagem já vem filtrada por etiqueta+status (o ConversationFinder filtra antes de
-    // contar), então as páginas restantes podem ser buscadas em paralelo, em lotes.
-    const meta = first.data?.data?.meta || {};
-    const totalCount = meta.all_count ?? all.length;
-    const totalPages = Math.min(Math.ceil(totalCount / PAGE_SIZE), MAX_PAGES);
-    for (let page = 2; page <= totalPages; page += PAGE_CONCURRENCY) {
-      const batch = [];
-      for (let p = page; p < page + PAGE_CONCURRENCY && p <= totalPages; p++) batch.push(getPage(p));
-      // eslint-disable-next-line no-await-in-loop
-      const results = await Promise.all(batch);
-      results.forEach(r => { all = all.concat(r.data?.data?.payload || []); });
+// Data de entrada na etiqueta: primeiro avistamento como aproximação; expira entradas antigas
+// de cards que não estão em nenhuma coluna carregada, para o localStorage não crescer para sempre.
+const trackLabelEnteredAt = items => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  let touched = false;
+  items.forEach(c => {
+    if (labelEnteredAt.value[c.id] === undefined) {
+      labelEnteredAt.value[c.id] = c.timestamp || c.created_at || nowSec;
+      touched = true;
     }
+  });
+  const loaded = loadedConvIds();
+  Object.keys(labelEnteredAt.value).forEach(id => {
+    if (!loaded.has(Number(id)) && labelEnteredAt.value[id] < nowSec - LABEL_ENTERED_TTL) {
+      delete labelEnteredAt.value[id];
+      touched = true;
+    }
+  });
+  if (touched) saveLabelEnteredAt();
+};
 
-    const byLabel = Object.fromEntries(targets.map(t => [t, []]));
-    const seen = new Set();
-    const unique = [];
-    all.forEach(c => {
-      if (seen.has(c.id)) return; // a lista pode mudar entre páginas e repetir itens
-      seen.add(c.id);
-      unique.push(c);
-      const last = Array.isArray(c.labels) ? c.labels[c.labels.length - 1] : undefined;
-      if (byLabel[last]) byLabel[last].push(c);
-    });
-    targets.forEach(t => {
-      const col = columns.value[t];
-      if (!col) return;
-      col.conversations = byLabel[t];
-      col.fetched = true;
-    });
+const newPager = title => createColumnPager({
+  label: title,
+  fetchPage: page => axios
+    .get(`/api/v1/accounts/${accountId.value}/conversations`, {
+      params: { labels: [title], status: 'open', assignee_type: 'all', page },
+    })
+    .then(res => res.data?.data?.payload || []),
+});
 
-    // Data de entrada na etiqueta: primeiro avistamento como aproximação; expira entradas antigas
-    // de cards que não estão mais no quadro, para o localStorage não crescer para sempre.
-    const nowSec = Math.floor(Date.now() / 1000);
-    let touched = false;
-    unique.forEach(c => {
-      if (labelEnteredAt.value[c.id] === undefined) {
-        labelEnteredAt.value[c.id] = c.timestamp || c.created_at || nowSec;
-        touched = true;
-      }
-    });
-    Object.keys(labelEnteredAt.value).forEach(id => {
-      if (!seen.has(Number(id)) && labelEnteredAt.value[id] < nowSec - LABEL_ENTERED_TTL) {
-        delete labelEnteredAt.value[id];
-        touched = true;
-      }
-    });
-    if (touched) saveLabelEnteredAt();
+// Primeiros 30 da coluna (carga inicial, atualizar, coluna reexibida).
+// `generation` descarta a resposta de uma busca anterior que chegue depois de um "Atualizar".
+const loadColumn = async title => {
+  const col = columns.value[title];
+  if (!col) return;
+  col.generation = (col.generation || 0) + 1;
+  const generation = col.generation;
+  col.pager = markRaw(newPager(title)); // closure com estado próprio: não precisa ser reativo
+  col.loading = true;
+  col.loadingMore = false;
+  col.loadError = false;
+  try {
+    const { items, hasMore } = await col.pager.loadMore();
+    const current = columns.value[title];
+    if (!current || current.generation !== generation) return;
+    current.conversations = items;
+    current.hasMore = hasMore;
+    trackLabelEnteredAt(items);
   } catch {
-    // Marca como buscada mesmo com erro: evita refazer a busca a cada atualização das etiquetas
-    // (loop de requisições). O botão "Atualizar" continua permitindo tentar de novo.
-    targets.forEach(t => {
-      const col = columns.value[t];
-      if (!col) return;
-      col.conversations = [];
-      col.fetched = true;
-    });
+    const current = columns.value[title];
+    if (!current || current.generation !== generation) return;
+    // Marca como buscada mesmo com erro: evita refazer a busca a cada atualização das
+    // etiquetas (loop de requisições). O botão permite tentar de novo.
+    current.conversations = [];
+    current.hasMore = false;
+    current.loadError = true;
   } finally {
-    targets.forEach(t => { if (columns.value[t]) columns.value[t].loading = false; });
+    const current = columns.value[title];
+    if (current && current.generation === generation) {
+      current.loading = false;
+      current.fetched = true;
+    }
   }
+};
+
+// Próximos 30 da coluna, anexados ao final. Erro não perde os cards já exibidos.
+const loadMoreColumn = async title => {
+  const col = columns.value[title];
+  if (!col || col.loading || col.loadingMore) return;
+  if (col.loadError && !col.pager?.hasMore) {
+    await loadColumn(title); // a carga inicial falhou: recomeça do zero
+    return;
+  }
+  if (!col.hasMore || !col.pager) return;
+  const { generation, pager } = col;
+  col.loadingMore = true;
+  col.loadError = false;
+  try {
+    const { items, hasMore } = await pager.loadMore();
+    const current = columns.value[title];
+    if (!current || current.generation !== generation) return;
+    // Um card arrastado para cá (ou ainda noutra coluna) pode voltar nesta página: não duplica.
+    const loaded = loadedConvIds();
+    const fresh = items.filter(c => !loaded.has(c.id));
+    current.conversations = current.conversations.concat(fresh);
+    current.hasMore = hasMore;
+    trackLabelEnteredAt(fresh);
+  } catch {
+    const current = columns.value[title];
+    if (current && current.generation === generation) current.loadError = true;
+  } finally {
+    const current = columns.value[title];
+    if (current && current.generation === generation) current.loadingMore = false;
+  }
+};
+
+const fetchLabels = async titles => {
+  const queue = titles.filter(t => columns.value[t]);
+  queue.forEach(t => { columns.value[t].loading = true; });
+  const worker = async () => {
+    while (queue.length) {
+      // eslint-disable-next-line no-await-in-loop
+      await loadColumn(queue.shift());
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(COLUMN_CONCURRENCY, queue.length) }, worker));
 };
 
 // Recarrega só as colunas visíveis; as ocultas são buscadas quando forem reexibidas
@@ -864,7 +907,7 @@ const currentHistory = computed(() => historyData.value[historyConvId.value] || 
                   : 'bg-n-solid-3 text-n-slate-10'
               "
             >
-              {{ col.loading ? '…' : (hasActiveFilters ? filteredConvsMap[col.title].convs.length + '/' + filteredConvsMap[col.title].total : filteredConvsMap[col.title].total) }}
+              {{ col.loading ? '…' : (hasActiveFilters ? filteredConvsMap[col.title].convs.length + '/' : '') + filteredConvsMap[col.title].total + (col.hasMore ? '+' : '') }}
             </span>
             <button
               class="p-1 rounded text-n-slate-8 hover:text-n-slate-11 hover:bg-n-solid-3 transition-colors"
@@ -952,6 +995,18 @@ const currentHistory = computed(() => historyData.value[historyConvId.value] || 
               </div>
             </div>
           </template>
+          <!-- Carregar mais: próximos 30 da coluna, buscados no servidor -->
+          <button
+            v-if="!col.loading && (col.hasMore || col.loadError)"
+            class="flex items-center justify-center gap-1.5 w-full px-3 py-1.5 text-sm rounded-lg border border-n-weak bg-n-solid-2 hover:bg-n-solid-3 text-n-slate-11 disabled:opacity-50 transition-colors flex-shrink-0"
+            :disabled="col.loadingMore"
+            @click.stop="loadMoreColumn(col.title)"
+          >
+            <span v-if="col.loadingMore" class="i-lucide-loader-circle size-3.5 animate-spin" />
+            <span v-else-if="col.loadError" class="i-lucide-rotate-ccw size-3.5" />
+            <span v-else class="i-lucide-chevrons-down size-3.5" />
+            {{ col.loadingMore ? 'Carregando…' : col.loadError ? 'Erro ao carregar. Tentar de novo' : 'Carregar mais' }}
+          </button>
         </div>
       </div>
     </div>

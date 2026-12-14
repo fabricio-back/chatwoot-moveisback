@@ -41,6 +41,7 @@ Todos os arquivos customizados estão na pasta `custom/`. O `Dockerfile.full` co
 | `custom/conversations_getters.js` | `app/javascript/dashboard/store/modules/conversations/getters.js` | Adiciona getter `getChatGroupTypeFilter`; `getMineChats` inclui participantes |
 | `custom/conversations_helpers.js` | `app/javascript/dashboard/store/modules/conversations/helpers.js` | `applyRoleFilter` restringe agentes a assignee+participante; adiciona sort `priority_desc_created_at_asc` |
 | `custom/KanbanIndex.vue` | `app/javascript/dashboard/routes/dashboard/kanban/Index.vue` | Kanban de etiquetas completo (drag-and-drop, filtros, histórico, notas) |
+| `custom/kanbanColumnPager.js` | `app/javascript/dashboard/routes/dashboard/kanban/kanbanColumnPager.js` | Paginação por coluna do Kanban: 30 por vez, só cards cuja última etiqueta é a da coluna (testes em `custom/specs/`) |
 
 > `ChatList.vue` **não é sobrescrito** desde v4.12 — a versão upstream já tem groupType, virtual scroll (virtua/vue) e permissões corretas.
 
@@ -181,7 +182,8 @@ Para lógica que precisa rodar no boot do Rails (criar registros, patches de mon
 - Histórico de etiquetas: lê mensagens de atividade (`message_type: 2`) da conversa
   - Formato pt-BR: `"{user_name} adicionou {label}"` / `"{user_name} removeu {label}"`
   - Exibido no popup do card E disponível via ícone de relógio no card
-- Filtro por assignee e busca por nome/ID
+- Cada coluna busca só os 30 contatos mais recentes; botão "Carregar mais" busca os próximos 30 (contador mostra `30+` quando há mais)
+- Filtro por assignee e busca por nome/ID (valem para os cards já carregados)
 - Gerenciador de colunas (ocultar/reordenar, persistido em localStorage)
 
 ### Suporte a Grupos WhatsApp
