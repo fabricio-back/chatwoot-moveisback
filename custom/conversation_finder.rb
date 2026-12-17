@@ -157,9 +157,10 @@ class ConversationFinder
     return unless params[:q]
 
     allowed_message_types = [Message.message_types[:incoming], Message.message_types[:outgoing]]
-    @conversations = conversations.joins(:messages).where('messages.content ILIKE :search', search: "%#{params[:q]}%")
+    matches = Message.content_search_sql('ILIKE :search', account_id: current_account.id)
+    @conversations = conversations.joins(:messages).where(matches, search: "%#{params[:q]}%")
                                   .where(messages: { message_type: allowed_message_types }).includes(:messages)
-                                  .where('messages.content ILIKE :search', search: "%#{params[:q]}%")
+                                  .where(matches, search: "%#{params[:q]}%")
                                   .where(messages: { message_type: allowed_message_types })
   end
 
@@ -192,16 +193,19 @@ class ConversationFinder
     return legacy_count_for_all_conversations if @conversations.limit_value || @conversations.offset_value || @conversations.eager_loading?
 
     # [custom] mine_count também conta conversas onde o usuário é participante
-    user_id = current_user.id.to_i
     counts = @conversations.unscope(:order).pick(
-      Arel.sql(
-        "COUNT(*) FILTER (WHERE conversations.assignee_id = #{user_id} OR conversations.id IN " \
-        "(SELECT conversation_id FROM conversation_participants WHERE user_id = #{user_id}))"
-      ),
+      Arel.sql("COUNT(*) FILTER (WHERE #{mine_count_condition_sql})"),
       Arel.sql('COUNT(*) FILTER (WHERE assignee_id IS NULL AND assignee_agent_bot_id IS NULL)'),
       Arel.sql('COUNT(*)')
     )
     counts || [0, 0, 0]
+  end
+
+  # [custom] condição SQL de "Minhas": assignee OU participante
+  def mine_count_condition_sql
+    user_id = current_user.id.to_i
+    "conversations.assignee_id = #{user_id} OR conversations.id IN " \
+      "(SELECT conversation_id FROM conversation_participants WHERE user_id = #{user_id})"
   end
 
   def legacy_count_for_all_conversations
@@ -236,4 +240,26 @@ class ConversationFinder
     end
   end
 end
+ConversationFinder.prepend(ConversationFinder::GroupConsolidation)
+
+# [custom] Na lista consolidada de grupos (ConversationFinder::GroupConsolidation, upstream .165)
+# o upstream recalcula as contagens com "assignee_id = usuário"; aqui "Minhas" continua contando
+# também as conversas em que o usuário é participante. Prepend depois do GroupConsolidation,
+# então roda antes dele e só substitui o caso consolidado.
+module ConversationFinder::ParticipantMineCount
+  private
+
+  def set_count_for_all_conversations
+    return super unless consolidated_list?
+
+    key = Whatsapp::Groups::Consolidation::KEY_SQL
+    counts = @conversations.unscope(:order).pick(
+      Arel.sql("COUNT(DISTINCT #{key}) FILTER (WHERE #{mine_count_condition_sql})"),
+      Arel.sql("COUNT(DISTINCT #{key}) FILTER (WHERE assignee_id IS NULL AND assignee_agent_bot_id IS NULL)"),
+      Arel.sql("COUNT(DISTINCT #{key})")
+    )
+    counts || [0, 0, 0]
+  end
+end
+ConversationFinder.prepend(ConversationFinder::ParticipantMineCount)
 ConversationFinder.prepend_mod_with('ConversationFinder')

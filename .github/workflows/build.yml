@@ -1,9 +1,11 @@
 name: Build e Push Docker
 
+# master  -> :latest (a tag que a loja roda) + :<sha completo>
+# demais  -> :<nome-do-branch-sanitizado> + :<sha completo>, nunca :latest
 on:
   push:
     branches:
-      - master
+      - '**'
 
 jobs:
   build:
@@ -16,8 +18,39 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Definir tags da imagem
+        id: tags
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          IMAGE=ghcr.io/fabricio-back/chatwoot-moveisback
+          if [ "$BRANCH" = "master" ]; then
+            BRANCH_TAG=latest
+          else
+            # Tag Docker: [A-Za-z0-9_.-], até 128 caracteres, sem começar por . ou -
+            BRANCH_TAG=$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9_.-]/-/g' -e 's/^[.-]*//' | cut -c1-128)
+            if [ -z "$BRANCH_TAG" ] || [ "$BRANCH_TAG" = "latest" ]; then
+              BRANCH_TAG="branch-${SHA:0:12}"
+            fi
+          fi
+          {
+            echo "tags<<EOF"
+            echo "$IMAGE:$BRANCH_TAG"
+            echo "$IMAGE:$SHA"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "Tags: $IMAGE:$BRANCH_TAG $IMAGE:$SHA"
+
+      # O Docker Hub recusa de vez em quando os pulls anônimos dos runners do GitHub (401 e depois 429, visto em
+      # 16/12/2026). A imagem do BuildKit e as bases do docker.io (node) vêm do espelho público do Google.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Login no GitHub Container Registry
         uses: docker/login-action@v3
@@ -27,6 +60,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build e Push da imagem
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -35,5 +69,7 @@ jobs:
           no-cache: true
           pull: true
           build-args: CACHEBUST=${{ github.run_id }}
-          tags: ghcr.io/fabricio-back/chatwoot-moveisback:latest
+          tags: ${{ steps.tags.outputs.tags }}
 
+      - name: Digest
+        run: echo "Digest ${{ steps.build.outputs.digest }}"

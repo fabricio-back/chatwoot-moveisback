@@ -70,11 +70,25 @@ class SearchService # rubocop:disable Metrics/ClassLength
   end
 
   def advanced_search_with_fallback
-    advanced_search.load
+    outside_group_system_inbox(advanced_search.load)
   rescue Faraday::Error, Searchkick::Error, OpenSearch::Transport::Transport::Error => e
     Rails.logger.warn("Elasticsearch unavailable, falling back to SQL search: #{e.message}")
     ChatwootExceptionTracker.new(e, user: current_user, account: current_account).capture_exception
     use_gin_search ? filter_messages_with_gin : filter_messages_with_like
+  end
+
+  # Nobody sees the WhatsApp groups system inbox (#1138): the groups moved to replicas, and their
+  # messages there are only kept for a rollback, so an index that still has them never shows them.
+  # Whoever searches: an agent's inbox filter in the index can still match the old document of a
+  # message filed there, which listed the inboxes it was seen through.
+  def outside_group_system_inbox(results)
+    return results if group_system_inbox_ids.empty?
+
+    results.reject { |message| group_system_inbox_ids.include?(message.inbox_id) }
+  end
+
+  def group_system_inbox_ids
+    @group_system_inbox_ids ||= Inbox.where(account_id: current_account.id, whatsapp_groups_system: true).pluck(:id)
   end
 
   def should_run_advanced_search?
@@ -101,7 +115,7 @@ class SearchService # rubocop:disable Metrics/ClassLength
       tsquery = search_query.split.join(' <-> ')
 
       # Apply the text search using the GIN index
-      base_query.where('content @@ to_tsquery(?)', tsquery)
+      base_query.where(Message.content_search_sql('@@ to_tsquery(:tsquery)', account_id: current_account.id), tsquery: tsquery)
                 .reorder('messages.created_at DESC, messages.id DESC')
                 .page(params[:page])
                 .per(15)
@@ -115,7 +129,7 @@ class SearchService # rubocop:disable Metrics/ClassLength
   def filter_messages_with_like
     base_query = message_base_query
     base_query = apply_message_filters(base_query)
-    base_query.where('messages.content ILIKE :search', search: "%#{search_query}%")
+    base_query.where(Message.content_search_sql('ILIKE :search', account_id: current_account.id), search: "%#{search_query}%")
               .reorder('messages.created_at DESC, messages.id DESC')
               .page(params[:page])
               .per(15)
@@ -124,6 +138,8 @@ class SearchService # rubocop:disable Metrics/ClassLength
   def message_base_query
     query = current_account.messages.where('messages.created_at >= ?', search_window_start)
     query = query.where(inbox_id: accessable_inbox_ids) unless should_skip_inbox_filtering?
+    # Nobody sees the WhatsApp groups system inbox (#1138), administrators included.
+    query = query.where.not(inbox_id: group_system_inbox_ids) if should_skip_inbox_filtering? && group_system_inbox_ids.any?
     query = query.where(conversation_id: accessible_conversations.select(:id)) if restricted_conversation_access? || custom_agent_restricted?
     query
   end

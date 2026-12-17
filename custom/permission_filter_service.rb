@@ -1,4 +1,4 @@
-# [custom] Baseado no upstream v4.20.3-fazer-ai.156.
+# [custom] Baseado no upstream v4.20.3-fazer-ai.165.
 # Agentes veem apenas conversas onde são assignee OU participante (nas inboxes de que são membros),
 # a menos que o Super Admin tenha ativado "Agentes veem todas as conversas" para a conta.
 class Conversations::PermissionFilterService
@@ -14,10 +14,12 @@ class Conversations::PermissionFilterService
   end
 
   def perform
-    return conversations if user_role == 'administrator'
+    # Never the WhatsApp groups system inbox, which nobody sees (#1138), whatever relation it is handed.
+    return conversations.outside_group_system_inbox if user_role == 'administrator'
 
     # Quando o Super Admin ativou "Agentes veem todas as conversas" para esta conta
-    return conversations if account_allows_agent_see_all?
+    # (como o administrador, nunca a inbox de sistema dos grupos de WhatsApp, #1138)
+    return conversations.outside_group_system_inbox if account_allows_agent_see_all?
 
     accessible_conversations
   end

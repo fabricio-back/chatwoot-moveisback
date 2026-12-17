@@ -71,8 +71,15 @@ end
 
 # ------------------------------------------------------------------
 # Controller (definido inline — sem arquivo separado)
+#
+# Definido em after_initialize, não no corpo do initializer: herdar de
+# ActionController::Base dispara `helper :all`, que carrega app/helpers/api/*
+# (Api::BaseHelper etc.). Durante config/initializers o autoloader principal
+# (Zeitwerk) ainda não está ativo, e isso falhava com
+# "NameError: uninitialized constant Api" — a classe e a rota abaixo nunca
+# eram criadas e /account_theme/:id respondia 404.
 # ------------------------------------------------------------------
-begin
+Rails.application.config.after_initialize do
 class AccountThemeController < ActionController::Base
   # Tempo de cache do CSS no browser (1 hora). O script no frontend
   # invalida por query string ao trocar de conta.
@@ -161,14 +168,17 @@ class AccountThemeController < ActionController::Base
   end
 end
 
-# ------------------------------------------------------------------
-# Rota (adicionada ao router existente sem substituir)
-# ------------------------------------------------------------------
-Rails.application.routes.prepend do
-  get 'account_theme/:account_id', to: 'account_theme#show', defaults: { format: :css }
-end
-
+Rails.logger.info '[account_theme_initializer] AccountThemeController carregado.'
 rescue StandardError => e
   Rails.logger.error "[account_theme_initializer] Falha ao carregar (app continua): #{e.class}: #{e.message}"
   Rails.logger.error e.backtrace.first(10).join("\n") rescue nil
+end
+
+# ------------------------------------------------------------------
+# Rota (adicionada ao router existente sem substituir). Precisa ficar no
+# corpo do initializer: as rotas são desenhadas antes do after_initialize.
+# O controller só é resolvido pelo nome na hora da requisição.
+# ------------------------------------------------------------------
+Rails.application.routes.prepend do
+  get 'account_theme/:account_id', to: 'account_theme#show', defaults: { format: :css }
 end
