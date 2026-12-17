@@ -36,7 +36,7 @@ Todos os arquivos customizados estão na pasta `custom/`. O `Dockerfile.full` co
 |---|---|---|
 | `custom/Sidebar.vue` | `app/javascript/dashboard/components-next/sidebar/Sidebar.vue` | Remove itens do menu para agentes (Conexões, Projetos, etc.) |
 | `custom/InternalChat.vue` | `app/javascript/dashboard/components-next/sidebar/InternalChat.vue` | Widget de chat interno entre agentes no sidebar |
-| `custom/LoginIndex.vue` | `app/javascript/v3/views/login/Index.vue` | "Powered by verticegrowth.com" na tela de login |
+| `custom/LoginIndex.vue` | `app/javascript/v3/views/login/Index.vue` | "Powered by befact.com.br" na tela de login |
 | `custom/theme-colors.js` | `theme/colors.js` | Paleta vermelha (`#aa0101`) no lugar do azul padrão do Chatwoot |
 | `custom/conversations_getters.js` | `app/javascript/dashboard/store/modules/conversations/getters.js` | Adiciona getter `getChatGroupTypeFilter`; `getMineChats` inclui participantes |
 | `custom/conversations_helpers.js` | `app/javascript/dashboard/store/modules/conversations/helpers.js` | `applyRoleFilter` restringe agentes a assignee+participante; adiciona sort `priority_desc_created_at_asc` |

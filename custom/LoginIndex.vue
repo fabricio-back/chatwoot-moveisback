@@ -549,12 +549,12 @@ export default {
     >
       powered by
       <a
-        href="https://verticegrowth.com"
+        href="https://befact.com.br"
         target="_blank"
         rel="noopener noreferrer"
         class="text-n-slate-11 hover:text-n-brand"
       >
-        verticegrowth.com
+        befact.com.br
       </a>
     </p>
     <!-- eslint-enable vue/no-bare-strings-in-template @intlify/vue-i18n/no-raw-text -->

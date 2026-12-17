@@ -31,7 +31,7 @@ RUN echo "=== BUILD TIMESTAMP: $CACHEBUST ===" && \
 # ChatList.vue NÃO é sobrescrito: v4.12 mudou de vue-virtual-scroller para virtua/vue;
 # a versão upstream já tem groupType, permissões e virtual scroll corretos.
 COPY ./custom/Sidebar.vue /build/app/javascript/dashboard/components-next/sidebar/Sidebar.vue
-# Substituir "powered by fazer.ai" por "powered by verticegrowth.com" na login
+# Substituir "powered by fazer.ai" por "powered by befact.com.br" na login
 COPY ./custom/LoginIndex.vue /build/app/javascript/v3/views/login/Index.vue
 # Substituir paleta de cores: woot azul → woot vermelho (MoveisBack theme)
 COPY ./custom/theme-colors.js /build/theme/colors.js
