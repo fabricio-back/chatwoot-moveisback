@@ -136,3 +136,74 @@ describe('Kanban — 30 por coluna e Carregar mais', () => {
     wrapper.unmount();
   });
 });
+
+describe('Kanban: etiquetas de sistema nascem ocultas', () => {
+  const sysLabels = [
+    { id: 1, title: 'A', color: '#f00' },
+    { id: 2, title: 'B', color: '#0f0' },
+    { id: 3, title: 'estado-triagem', color: '#00f' },
+    { id: 4, title: 'acao-agendar', color: '#00f' },
+    { id: 5, title: 'visita-confirmar-data', color: '#00f' },
+  ];
+  const SYS = ['estado-triagem', 'acao-agendar', 'visita-confirmar-data'];
+  const columnTitles = wrapper =>
+    wrapper.findAll('[title="Ocultar coluna"]').map(b =>
+      b.element.closest('.min-w-\\[272px\\]').textContent
+    );
+  const fetchedLabels = () => [
+    ...new Set(getMock.mock.calls.filter(([url]) => url.endsWith('/conversations')).map(([, o]) => o.params.labels[0])),
+  ];
+
+  beforeEach(() => {
+    localStorage.clear();
+    getMock.mockClear();
+    getMock.mockImplementation(serverGet);
+    window.axios = { get: getMock, post: vi.fn(() => Promise.resolve({})) };
+    labels.value = [];
+  });
+
+  const mountWith = async list => {
+    const wrapper = mount(KanbanIndex, { attachTo: document.body, global: { stubs: { Teleport: true } } });
+    labels.value = list;
+    await flushPromises();
+    await flushPromises();
+    return wrapper;
+  };
+
+  it('oculta as de sistema na primeira vez, sem buscar conversas delas, e mantém as escolhas do usuário', async () => {
+    localStorage.setItem('kanban-hidden-1', JSON.stringify(['B']));
+    const wrapper = await mountWith(sysLabels);
+    const titles = columnTitles(wrapper);
+    expect(titles.some(t => t.includes('A'))).toBe(true);
+    SYS.forEach(s => expect(titles.some(t => t.includes(s))).toBe(false));
+    expect(fetchedLabels()).toEqual(['A']);
+    expect(JSON.parse(localStorage.getItem('kanban-hidden-1')).sort()).toEqual(['B', ...SYS].sort());
+    expect(JSON.parse(localStorage.getItem('kanban-defaulted-1')).sort()).toEqual([...SYS].sort());
+    wrapper.unmount();
+  });
+
+  it('reexibida pelo usuário continua visível nas próximas aberturas', async () => {
+    const first = await mountWith(sysLabels);
+    first.vm.$.setupState.toggleHidden('estado-triagem'); // usuário reexibe no gerenciador
+    await flushPromises();
+    expect(fetchedLabels()).toContain('estado-triagem');
+    first.unmount();
+
+    labels.value = [];
+    getMock.mockClear();
+    const second = await mountWith([...sysLabels]);
+    expect(columnTitles(second).some(t => t.includes('estado-triagem'))).toBe(true);
+    expect(columnTitles(second).some(t => t.includes('acao-agendar'))).toBe(false);
+    expect(fetchedLabels().sort()).toEqual(['A', 'B', 'estado-triagem'].sort());
+    second.unmount();
+  });
+
+  it('etiqueta de sistema criada depois da abertura também nasce oculta', async () => {
+    const wrapper = await mountWith(sysLabels.slice(0, 2));
+    labels.value = [...sysLabels.slice(0, 2), { id: 9, title: 'estado-venda', color: '#000' }];
+    await flushPromises();
+    expect(columnTitles(wrapper).some(t => t.includes('estado-venda'))).toBe(false);
+    expect(fetchedLabels()).not.toContain('estado-venda');
+    wrapper.unmount();
+  });
+});

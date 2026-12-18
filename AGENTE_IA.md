@@ -42,6 +42,7 @@ Todos os arquivos customizados estão na pasta `custom/`. O `Dockerfile.full` co
 | `custom/conversations_helpers.js` | `app/javascript/dashboard/store/modules/conversations/helpers.js` | `applyRoleFilter` restringe agentes a assignee+participante; adiciona sort `priority_desc_created_at_asc` |
 | `custom/KanbanIndex.vue` | `app/javascript/dashboard/routes/dashboard/kanban/Index.vue` | Kanban de etiquetas completo (drag-and-drop, filtros, histórico, notas) |
 | `custom/kanbanColumnPager.js` | `app/javascript/dashboard/routes/dashboard/kanban/kanbanColumnPager.js` | Paginação por coluna do Kanban: 30 por vez, só cards cuja última etiqueta é a da coluna (testes em `custom/specs/`) |
+| `custom/kanbanSystemLabels.js` | `app/javascript/dashboard/routes/dashboard/kanban/kanbanSystemLabels.js` | Etiquetas de sistema (`acao-*`, `estado-*`, `visita-confirmar-data`) viram colunas ocultas na primeira vez que o Kanban as vê; reexibir no gerenciador fica valendo (testes em `custom/specs/`) |
 
 > `ChatList.vue` **não é sobrescrito** desde v4.12 — a versão upstream já tem groupType, virtual scroll (virtua/vue) e permissões corretas.
 
@@ -185,6 +186,8 @@ Para lógica que precisa rodar no boot do Rails (criar registros, patches de mon
 - Cada coluna busca só os 30 contatos mais recentes; botão "Carregar mais" busca os próximos 30 (contador mostra `30+` quando há mais)
 - Filtro por assignee e busca por nome/ID (valem para os cards já carregados)
 - Gerenciador de colunas (ocultar/reordenar, persistido em localStorage)
+- Etiquetas de sistema da plataforma (`acao-*`, `estado-*`, `visita-confirmar-data`) nascem ocultas em cada navegador (`kanban-defaulted-<accountId>` guarda as já tratadas, então reexibir não é desfeito); colunas ocultas não buscam conversas
+- Testes (`custom/specs/`): rodam num checkout do upstream na tag fixada, com `KanbanIndex.vue` copiado como `Index.vue` e os módulos e specs copiados para `app/javascript/dashboard/routes/dashboard/kanban/` (specs em `kanban/specs/`): `pnpm install --frozen-lockfile` e `TZ=UTC pnpm exec vitest run app/javascript/dashboard/routes/dashboard/kanban/specs`. Em Node 25+ use `NODE_OPTIONS=--no-experimental-webstorage` (senão o `localStorage` do Node esconde o do jsdom). O build da imagem não roda os testes
 
 ### Suporte a Grupos WhatsApp
 - Ativado via variável de ambiente `BAILEYS_WHATSAPP_GROUPS_ENABLED=true`

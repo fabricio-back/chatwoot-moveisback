@@ -6,6 +6,7 @@ import { useStore } from 'vuex';
 import { useMapGetter } from 'dashboard/composables/store.js';
 import { useAccount } from 'dashboard/composables/useAccount';
 import { createColumnPager } from './kanbanColumnPager';
+import { applySystemLabelDefaults } from './kanbanSystemLabels';
 
 const { accountId } = useAccount();
 const router = useRouter();
@@ -24,6 +25,8 @@ const dropTarget = ref('');
 // Column order & visibility (persisted to localStorage)
 const columnOrder = ref([]);
 const hiddenColumns = ref(new Set());
+// Etiquetas de sistema que já receberam o padrão "oculta" (ver kanbanSystemLabels.js)
+const defaultedColumns = ref(new Set());
 const showColumnManager = ref(false);
 
 // Column drag state
@@ -57,6 +60,8 @@ const loadPersisted = () => {
     if (order) columnOrder.value = JSON.parse(order);
     const hidden = localStorage.getItem(storageKey('hidden'));
     if (hidden) hiddenColumns.value = new Set(JSON.parse(hidden));
+    const defaulted = localStorage.getItem(storageKey('defaulted'));
+    if (defaulted) defaultedColumns.value = new Set(JSON.parse(defaulted));
     const savedNotes = localStorage.getItem(storageKey('notes'));
     if (savedNotes) notes.value = JSON.parse(savedNotes);
     const savedEnteredAt = localStorage.getItem(storageKey('labelEnteredAt'));
@@ -71,6 +76,23 @@ const saveOrder = () => {
 };
 const saveHidden = () => {
   try { localStorage.setItem(storageKey('hidden'), JSON.stringify([...hiddenColumns.value])); } catch { /**/ }
+};
+const saveDefaulted = () => {
+  try { localStorage.setItem(storageKey('defaulted'), JSON.stringify([...defaultedColumns.value])); } catch { /**/ }
+};
+// Etiqueta de sistema vista pela primeira vez neste navegador nasce oculta; depois disso só o
+// usuário decide (reexibir no gerenciador de colunas fica valendo).
+const applySystemDefaults = labelList => {
+  const result = applySystemLabelDefaults({
+    titles: labelList.map(l => l.title),
+    hidden: hiddenColumns.value,
+    defaulted: defaultedColumns.value,
+  });
+  if (!result.changed) return;
+  hiddenColumns.value = result.hidden;
+  defaultedColumns.value = result.defaulted;
+  saveHidden();
+  saveDefaulted();
 };
 const saveNotes = () => {
   try { localStorage.setItem(storageKey('notes'), JSON.stringify(notes.value)); } catch { /**/ }
@@ -159,6 +181,7 @@ onMounted(() => {
 
 watch(labels, newLabels => {
   if (newLabels.length > 0) {
+    applySystemDefaults(newLabels);
     syncColumns(newLabels);
     // Busca só colunas visíveis ainda não carregadas (carga inicial ou etiqueta nova).
     // Atualizações de etiquetas existentes (ex: mudança de cor) não recarregam nada.

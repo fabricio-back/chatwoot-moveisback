@@ -43,6 +43,8 @@ COPY ./custom/conversations_helpers.js /build/app/javascript/dashboard/store/mod
 COPY ./custom/KanbanIndex.vue /build/app/javascript/dashboard/routes/dashboard/kanban/Index.vue
 # Paginação por coluna do Kanban (30 por vez + "Carregar mais")
 COPY ./custom/kanbanColumnPager.js /build/app/javascript/dashboard/routes/dashboard/kanban/kanbanColumnPager.js
+# Etiquetas de sistema (acao-*, estado-*, visita-confirmar-data) nascem como colunas ocultas
+COPY ./custom/kanbanSystemLabels.js /build/app/javascript/dashboard/routes/dashboard/kanban/kanbanSystemLabels.js
 
 # -----------------------------------------------------------------------
 # Remover integrações fazer-ai indesejadas (kanban externo, conexões, etc.)
